@@ -9,18 +9,39 @@ runs:
 
         max_attempts=3
         delay_seconds=20
+        log_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 
         for attempt in $(seq 1 "$max_attempts"); do
           if [ "$attempt" -gt 1 ]; then
-            echo "npm ci attempt $attempt/$max_attempts after transient failure"
+            echo "npm ci attempt $attempt/$max_attempts after a transient registry/network failure"
           fi
 
-          if npm ci; then
+          log_file="$log_dir/npm-ci-retry-${GITHUB_RUN_ID:-local}-$attempt.log"
+          set +e
+          npm ci 2>&1 | tee "$log_file"
+          pipeline_status=("${PIPESTATUS[@]}")
+          set -e
+          exit_code="${pipeline_status[0]}"
+
+          if [ "$exit_code" -eq 0 ]; then
             exit 0
           fi
 
-          exit_code=$?
+          # Lockfile/configuration errors are deterministic. Retrying them only
+          # wastes runner time and can hide the first actionable failure.
+          if grep -Eqi 'npm error code EUSAGE|npm ci can only install packages|Missing: .*from lock file|package\.json and package-lock\.json are not in sync' "$log_file"; then
+            echo "npm ci failed with a non-retryable lockfile/configuration error (exit $exit_code)."
+            exit "$exit_code"
+          fi
+
+          # Retry only recognizable transport/registry failures.
+          if ! grep -Eqi 'ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNABORTED|socket hang up|fetch failed|network timeout|HTTP (429|5[0-9][0-9])|status code (429|5[0-9][0-9])' "$log_file"; then
+            echo "npm ci failed with a non-transient error (exit $exit_code); not retrying."
+            exit "$exit_code"
+          fi
+
           if [ "$attempt" -eq "$max_attempts" ]; then
+            echo "npm ci failed after $max_attempts transient attempts (exit $exit_code)."
             exit "$exit_code"
           fi
 
