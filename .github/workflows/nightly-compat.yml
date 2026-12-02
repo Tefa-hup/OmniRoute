@@ -130,10 +130,27 @@ jobs:
         run: |
           set -euo pipefail
           TITLE="🌙 nightly-compat: Node 24/26 failures on $TARGET"
-          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq '.[0].number')
           BODY="Nightly Node-compat run failed on \`$TARGET\`: $RUN_URL — triage which Node version/shard broke (fail-fast off, all versions reported)."
+          HAS_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_issues' 2>/dev/null || echo "false")
+          if [ "$HAS_ISSUES" != "true" ]; then
+            echo "::warning::GitHub Issues are disabled; preserving the Node compatibility alert in the workflow summary."
+            {
+              echo "### Nightly Node compatibility failure"
+              echo "GitHub Issues are disabled for this repository."
+              echo ""
+              echo "$BODY"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
           if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+            if ! gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body "$BODY"; then
+              echo "::warning::Could not update the Node compatibility tracking issue."
+              echo "$BODY" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+            if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"; then
+              echo "::warning::Could not create the Node compatibility tracking issue."
+              echo "$BODY" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi

@@ -49,8 +49,8 @@ function jsonEqual(a, b) {
 
 /**
  * Verifies one frozen map (`frozen` / `testFrozen`). Numeric entries may only be
- * lowered or removed; string entries are `_rebaseline_*` notes stored inside the
- * same object and must survive verbatim.
+ * lowered or removed; non-numeric audit-note entries (including structured objects)
+ * must survive unchanged.
  * @returns {{problems: string[], removed: string[], lowered: [string, number, number][]}}
  */
 export function verifyFrozenMap(before = {}, after = {}, label = "frozen") {
@@ -63,7 +63,7 @@ export function verifyFrozenMap(before = {}, after = {}, label = "frozen") {
     if (typeof prev !== "number") {
       // note key
       if (!has) problems.push(`${label}: note "${key}" was deleted — notes must be preserved`);
-      else if (after[key] !== prev)
+      else if (!jsonEqual(after[key], prev))
         problems.push(`${label}: note "${key}" was rewritten — notes must be preserved verbatim`);
       continue;
     }

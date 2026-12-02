@@ -187,13 +187,29 @@ jobs:
             echo "_Ratchet drift (eslint warnings / cognitive-complexity / file-size) listed above is expected mid-cycle and is rebaselined at release — it is NOT a contributor concern and did not, on its own, open this issue._"
           } > issue-body.md
 
-          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title $TITLE" --json number --jq '.[0].number' 2>/dev/null || echo "")
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md
-            echo "Updated existing issue #$EXISTING"
+          HAS_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_issues' 2>/dev/null || echo "false")
+          if [ "$HAS_ISSUES" != "true" ]; then
+            echo "::warning::GitHub Issues are disabled; preserving the Release-Green alert in the workflow summary."
+            {
+              echo "### Release branch validation failure — tracking issue unavailable"
+              echo "GitHub Issues are disabled for this repository."
+              echo ""
+              cat issue-body.md
+            } >> "$GITHUB_STEP_SUMMARY"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label base-red --body-file issue-body.md
+            EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "in:title $TITLE" --json number --jq '.[0].number' 2>/dev/null || echo "")
+            if [ -n "$EXISTING" ]; then
+              if ! gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md; then
+                echo "::warning::Could not update the tracking issue; see the workflow summary."
+                cat issue-body.md >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label base-red --body-file issue-body.md; then
+                echo "::warning::Could not create the tracking issue; see the workflow summary."
+                cat issue-body.md >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
           fi
 
       - name: Upload report artifact
@@ -206,17 +222,53 @@ jobs:
             release-green.log
           if-no-files-found: ignore
 
+      - name: Preserve hard validation result
+        if: steps.validate.outputs.exit != '0'
+        run: |
+          echo "::error::Release-Green found hard validation failures; inspect the release-green-report artifact."
+          exit 1
+
   # Companion arm for `main`. Under the parallel-cycle model, main only receives merged
   # work at the release squash — so a gate/infra fix that lands only on release leaves
   # main red the whole cycle, and repo-wide gates (CodeQL alert count, ratchet baselines)
   # turn EVERY PR into main red on a check unrelated to its diff. This detects that and
   # opens a "🔴 main not green" tracking issue. The PREVENTION is the companion-PR reflex
   # (Hard Rule #21 area / _shared/merge-gates.md §8); this is the automated backstop.
+  main-branch-preflight:
+    name: Check whether main branch exists
+    if: ${{ github.event_name != 'push' || github.ref_name == 'main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      exists: ${{ steps.check.outputs.exists }}
+    steps:
+      - name: Check main branch
+        id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            try {
+              await github.rest.repos.getBranch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                branch: "main",
+              });
+              core.setOutput("exists", "true");
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.setOutput("exists", "false");
+              core.notice("Skipping main-green: this repository has no main branch. No branch was created automatically.");
+              await core.summary
+                .addHeading("main-green skipped")
+                .addRaw("The repository has no `main` branch. The check was skipped; create or restore `main` deliberately if it is required.")
+                .write();
+            }
+
   main-green:
     name: Validate main branch
-    # On a push, only run for a push to main — a push to release/* is handled by
-    # release-green above. Schedule/dispatch always run (they also sweep main).
-    if: ${{ github.event_name != 'push' || github.ref_name == 'main' }}
+    needs: main-branch-preflight
+    if: ${{ needs.main-branch-preflight.outputs.exists == 'true' }}
     runs-on: ${{ (vars.USE_VPS_RUNNER == 'true' && fromJSON('["self-hosted","omni-release"]')) || 'ubuntu-latest' }}
     env:
       JWT_SECRET: ci-nightly-secret-with-sufficient-length-for-validation
@@ -285,13 +337,29 @@ jobs:
             echo "_Ratchet drift (eslint warnings / cognitive-complexity / file-size) is expected mid-cycle and did NOT, on its own, open this issue._"
           } > issue-body.md
 
-          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title $TITLE" --json number --jq '.[0].number' 2>/dev/null || echo "")
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md
-            echo "Updated existing issue #$EXISTING"
+          HAS_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_issues' 2>/dev/null || echo "false")
+          if [ "$HAS_ISSUES" != "true" ]; then
+            echo "::warning::GitHub Issues are disabled; preserving the main-green alert in the workflow summary."
+            {
+              echo "### Main branch validation failure — tracking issue unavailable"
+              echo "GitHub Issues are disabled for this repository."
+              echo ""
+              cat issue-body.md
+            } >> "$GITHUB_STEP_SUMMARY"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label base-red --body-file issue-body.md
+            EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "in:title $TITLE" --json number --jq '.[0].number' 2>/dev/null || echo "")
+            if [ -n "$EXISTING" ]; then
+              if ! gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file issue-body.md; then
+                echo "::warning::Could not update the main-green tracking issue; see the workflow summary."
+                cat issue-body.md >> "$GITHUB_STEP_SUMMARY"
+              fi
+            else
+              if ! gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label base-red --body-file issue-body.md; then
+                echo "::warning::Could not create the main-green tracking issue; see the workflow summary."
+                cat issue-body.md >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
           fi
 
       - name: Upload report artifact
@@ -303,6 +371,12 @@ jobs:
             main-green.json
             main-green.log
           if-no-files-found: ignore
+
+      - name: Preserve hard validation result
+        if: steps.validate.outputs.exit != '0'
+        run: |
+          echo "::error::Main-green found hard validation failures; inspect the main-green-report artifact."
+          exit 1
 
   # ── Banking lane (#8584) ──────────────────────────────────────────────────
   # The ratchet is asymmetric: RAISING a cap is a ten-second manual JSON edit made

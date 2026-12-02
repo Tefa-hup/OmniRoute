@@ -26,10 +26,31 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            await github.rest.issues.create({
+            const { data: repository } = await github.rest.repos.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: "Nightly property-test failure (Fase 8 B)",
-              body: "fast-check found a counterexample with a random seed. Check the run logs for the reproducible seed + minimal case, then add it as a fixture.\n\nRun: " + context.serverUrl + "/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId,
-              labels: ["quality-gate-finding"],
             });
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            if (!repository.has_issues) {
+              core.notice("GitHub Issues are disabled; preserving the property-test alert in the workflow summary.");
+              await core.summary
+                .addHeading("Nightly property-test failure")
+                .addRaw(`GitHub Issues are disabled. Inspect the failed job logs for the random seed and minimal counterexample.\n\nRun: ${runUrl}`)
+                .write();
+              return;
+            }
+            try {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: "Nightly property-test failure (Fase 8 B)",
+                body: "fast-check found a counterexample with a random seed. Check the run logs for the reproducible seed + minimal case, then add it as a fixture.\n\nRun: " + runUrl,
+                labels: ["quality-gate-finding"],
+              });
+            } catch (error) {
+              core.warning(`Could not create the property-test issue: ${error.message}`);
+              await core.summary
+                .addHeading("Nightly property-test failure — issue notification unavailable")
+                .addRaw(`Inspect the failed job logs for the random seed and minimal counterexample.\n\nRun: ${runUrl}`)
+                .write();
+            }

@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify CI automation regression tests
+        run: node --test tests/unit/verify-ratchet-bank.test.mjs tests/unit/npm-ci-retry-action.test.mjs
+
       - name: Build Next.js app & CLI bundle
         run: |
           npm run build:release
@@ -44,6 +47,16 @@ jobs:
           NODE_OPTIONS: "--max-old-space-size=12288"
           OMNIROUTE_BUILD_MEMORY_MB: "12288"
           OMNIROUTE_USE_TURBOPACK: "1"
+
+      # PR builds are intentionally canaries: validate their package structure here,
+      # while the release provenance gate remains strict for actual release workflows.
+      - name: Validate npm package contents
+        run: npm run check:pack-artifact
+        env:
+          OMNIROUTE_ALLOW_CANARY_BUILD: "1"
+
+      - name: Boot-smoke the real npm tarball
+        run: npm run check:pack-boot
 
       - name: Archive build outputs
         run: |
