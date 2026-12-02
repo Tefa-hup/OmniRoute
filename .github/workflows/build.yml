@@ -48,6 +48,12 @@ jobs:
           OMNIROUTE_BUILD_MEMORY_MB: "12288"
           OMNIROUTE_USE_TURBOPACK: "1"
 
+      - name: Validate npm package contents
+        run: npm run check:pack-artifact
+
+      - name: Boot-smoke the real npm tarball
+        run: npm run check:pack-boot
+
       - name: Archive build outputs
         run: |
           tar -czf omniroute-build.tar.gz .build dist
