@@ -58,6 +58,22 @@ ${mockNpmBody}
   return { tempDir, result, calls };
 }
 
+test("parses every modified GitHub Actions YAML file", () => {
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const files = [
+    ".github/actions/npm-ci-retry/action.yml",
+    ".github/workflows/build.yml",
+    ".github/workflows/nightly-release-green.yml",
+    ".github/workflows/nightly-compat.yml",
+    ".github/workflows/nightly-property.yml",
+  ];
+
+  for (const file of files) {
+    const source = readFileSync(join(repoRoot, file), "utf8");
+    assert.doesNotThrow(() => parse(source), `${file} must be valid YAML`);
+  }
+});
+
 test("fails immediately and preserves the npm exit code for lockfile errors", () => {
   const run = executeAction(`count="$(cat "$NPM_CALLS_FILE" 2>/dev/null || echo 0)"
 count=$((count + 1))
