@@ -130,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           TITLE="🌙 nightly-compat: Node 24/26 failures on $TARGET"
-          BODY="Nightly Node-compat run failed on `$TARGET`: $RUN_URL — triage which Node version/shard broke (fail-fast off, all versions reported)."
+          BODY="Nightly Node-compat run failed on \`$TARGET\`: $RUN_URL — triage which Node version/shard broke (fail-fast off, all versions reported)."
           HAS_ISSUES=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.has_issues' 2>/dev/null || echo "false")
           if [ "$HAS_ISSUES" != "true" ]; then
             echo "::warning::GitHub Issues are disabled; preserving the Node compatibility alert in the workflow summary."
